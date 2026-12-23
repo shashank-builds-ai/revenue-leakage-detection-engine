@@ -1,4 +1,6 @@
-"""CLI: demo | evaluate | audit. All output is JSON."""
+"""CLI: demo | evaluate | audit. JSON out; demo also renders the
+recovery-aging report (``--format aging``) and collections worklist
+(``--format worklist``, CSV)."""
 from __future__ import annotations
 
 import argparse
@@ -6,7 +8,8 @@ import json
 import sys
 from decimal import Decimal
 
-from .engine import LeakageEngine
+from .aging import aging_report, worklist_csv
+from .engine import LeakageEngine, QueueItem, queue_score
 from .evaluation import evaluate
 from .models import (AccountBundle, Contract, Invoice, InvoiceLine,
                      PricingTier, UsageRecord)
@@ -54,6 +57,23 @@ def bundle_from_dict(data: dict) -> AccountBundle:
                              data.get("days_since_period_end", 30)))
 
 
+def _queue_items(bundles, summary) -> list[QueueItem]:
+    """Rebuild ranked QueueItems (with ages) from an audit_many summary."""
+    age_by_key = {}
+    for bundle in bundles:
+        age_by_key.setdefault(
+            (bundle.contract.account_id, bundle.usage.period),
+            bundle.days_since_period_end)
+    items = []
+    for result in summary["results"]:
+        age = age_by_key.get((result.account_id, result.period), 30)
+        for finding in result.findings:
+            items.append(QueueItem(0, finding, queue_score(finding, age), age))
+    items.sort(key=lambda q: -q.score)
+    return [QueueItem(i + 1, q.finding, q.score, q.days_since_period_end)
+            for i, q in enumerate(items)]
+
+
 def _demo(seed: int, n: int) -> dict:
     accounts = generate_accounts(seed=seed, n=n)
     summary = LeakageEngine().audit_many([a.bundle for a in accounts])
@@ -79,6 +99,8 @@ def main(argv: list[str] | None = None) -> int:
     p_demo = sub.add_parser("demo", help="audit synthetic accounts, print JSON")
     p_demo.add_argument("--seed", type=int, default=42)
     p_demo.add_argument("--n", type=int, default=300)
+    p_demo.add_argument("--format", choices=("json", "aging", "worklist"),
+                        default="json")
 
     p_eval = sub.add_parser("evaluate", help="precision/recall + dollar capture")
     p_eval.add_argument("--seed", type=int, default=42)
@@ -91,7 +113,20 @@ def main(argv: list[str] | None = None) -> int:
                          help="recovery-queue entries to print")
 
     args = parser.parse_args(argv)
-    if args.command == "demo":
+    if args.command == "demo" and args.format != "json":
+        accounts = generate_accounts(seed=args.seed, n=args.n)
+        bundles = [a.bundle for a in accounts]
+        summary = LeakageEngine().audit_many(bundles)
+        items = _queue_items(bundles, summary)
+        if args.format == "worklist":
+            print(worklist_csv(items), end="")
+        else:
+            print(json.dumps({
+                "demo": "synthetic SaaS accounts (labelled leakage injected)",
+                "accounts_audited": summary["accounts_audited"],
+                "aging": aging_report(items).to_dict(),
+            }, indent=2))
+    elif args.command == "demo":
         print(json.dumps(_demo(args.seed, args.n), indent=2))
     elif args.command == "evaluate":
         print(json.dumps(evaluate(seed=args.seed, n=args.n), indent=2))

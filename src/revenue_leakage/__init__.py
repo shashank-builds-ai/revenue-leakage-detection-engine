@@ -6,6 +6,8 @@ invoices, discount overruns, and stale price-book prices — each finding
 with a recoverable amount, confidence, and line-level evidence, ranked
 into a recovery queue. Stdlib only; money is Decimal throughout.
 """
+from .aging import (AgingBucket, AgingReport, aging_report, bucket_for_age,
+                    expected_recovery, worklist_csv)
 from .detection import detect
 from .engine import LeakageEngine, QueueItem, queue_score
 from .evaluation import evaluate
@@ -17,10 +19,13 @@ from .synthetic import SyntheticAccount, TruthRecord, generate_accounts
 
 __version__ = "0.1.0"
 __all__ = [
-    "AccountBundle", "AuditResult", "Contract", "Direction",
+    "AccountBundle", "AgingBucket", "AgingReport", "AuditResult",
+    "Contract", "Direction",
     "ExpectedCharge", "Invoice", "InvoiceLine", "LeakageCategory",
     "LeakageEngine", "LeakageFinding", "PricingTier", "QueueItem",
     "SyntheticAccount", "TruthRecord", "UsageRecord",
-    "correct_invoice", "detect", "evaluate", "expected_charge",
+    "aging_report", "bucket_for_age", "correct_invoice", "detect",
+    "evaluate", "expected_charge", "expected_recovery",
     "generate_accounts", "queue_score", "tiered_usage_charge",
+    "worklist_csv",
 ]

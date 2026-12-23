@@ -38,7 +38,7 @@ noise in the synthetic usage records is the main false-positive source —
 exactly the failure mode to expect in production), discount overrun
 0.853/1.000 (unrecorded approved amendments look identical to overruns
 until someone checks the contract file), and 1.000/1.000 for underpriced,
-missing invoice, duplicate invoice, and stale price. 49 tests.
+missing invoice, duplicate invoice, and stale price. 57 tests.
 
 ## The business problem
 
@@ -105,7 +105,7 @@ revenue-leakage demo                       # audit 300 synthetic accounts (JSON)
 revenue-leakage evaluate --seed 42 --n 300 # precision/recall + dollar capture
 revenue-leakage audit --input examples/accounts.json
 python examples/quickstart.py              # programmatic API
-pytest                                     # 49 tests
+pytest                                     # 57 tests
 ```
 
 Python API:
@@ -127,6 +127,33 @@ contract = Contract(account_id="acct-acme", plan="growth",
 result = LeakageEngine().audit(AccountBundle(contract, usage, invoices))
 for finding in result.findings:
     print(finding.category, finding.recoverable_amount, finding.evidence)
+```
+
+## Recovery aging & collections worklist
+
+The recovery queue ranks findings; finance leadership asks how much
+recoverable revenue sits in each aging bucket and what it is worth
+*now*. `aging_report` buckets queue items by days since period end
+(0–30 / 31–60 / 61–90 / 90+) and haircuts each finding by confidence
+and an explicit per-bucket collectability factor (1.00 / 0.85 / 0.65 /
+0.40 — old leakage is harder to collect), giving gross collectable vs
+expected recovery per bucket and per category. Credits owed to
+customers are reported separately and never netted into collectable
+totals. `worklist_csv` is the same numbers as a collections worklist,
+highest expected recovery first, refunds last but never dropped.
+Money stays `Decimal` throughout. On the synthetic demo
+(`--seed 42 --n 60`) the 61–90 bucket holds $1,620.29 collectable
+worth $987.80 expected — synthetic labelled leakage, not real revenue.
+
+```bash
+revenue-leakage demo --seed 42 --n 300 --format aging     # bucket report (JSON)
+revenue-leakage demo --seed 42 --n 300 --format worklist  # collections CSV
+```
+
+```python
+from revenue_leakage import LeakageEngine, aging_report, worklist_csv
+summary = LeakageEngine().audit_many(bundles)   # queue carries each age
+# aging_report / worklist_csv take QueueItems; see cli._queue_items
 ```
 
 ## Design choices
@@ -155,8 +182,9 @@ src/revenue_leakage/
   engine.py      audit + prioritised recovery queue
   synthetic.py   seeded accounts with injected labelled leakage + noise
   evaluation.py  per-category P/R, dollar capture, FP dollars
-  cli.py         demo | evaluate | audit (JSON)
-tests/           49 tests
+  aging.py       recovery aging buckets + expected recovery + worklist CSV
+  cli.py         demo | evaluate | audit (JSON/aging/worklist CSV)
+tests/           57 tests
 examples/        accounts.json, quickstart.py
 ```
 
